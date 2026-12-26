@@ -9,7 +9,7 @@ export const AuthProvider = ({ children }) => {
 
   useEffect(() => {
     const initAuth = async () => {
-      const token = localStorage.getItem("token");
+      const token = sessionStorage.getItem("token");
       if (token) {
         try {
           const decoded = jwtDecode(token);
@@ -20,10 +20,10 @@ export const AuthProvider = ({ children }) => {
               role: decoded.role,
             });
           } else {
-            localStorage.removeItem("token");
+            sessionStorage.removeItem("token");
           }
         } catch {
-          localStorage.removeItem("token");
+          sessionStorage.removeItem("token");
         }
       }
       setLoading(false);
@@ -33,17 +33,17 @@ export const AuthProvider = ({ children }) => {
   }, []);
 
   const login = (token, userData) => {
-    localStorage.setItem("token", token);
+    sessionStorage.setItem("token", token);
     setUser(userData);
   };
 
   const logout = () => {
-    localStorage.removeItem("token");
+    sessionStorage.removeItem("token");
     setUser(null);
   };
 
   const isAdmin = user?.role === "ADMIN";
-  const isAnalyst = ["ADMIN", "ANALYST", "COACH"].includes(user?.role);
+  const isAnalyst = ["ADMIN", "ANALYST"].includes(user?.role);
   const isLoggedIn = !!user;
 
   return (

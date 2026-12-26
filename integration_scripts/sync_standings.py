@@ -8,25 +8,19 @@ import pymongo
 import pyodbc
 from dotenv import load_dotenv
 
-load_dotenv(dotenv_path=os.path.join(os.path.dirname(__file__), '.env'), override=True)
+load_dotenv(dotenv_path=os.path.join(os.path.dirname(__file__), '.env'), override=False)
 
-MONGO_URI = os.getenv("MONGO_URI")
-mongo_client = pymongo.MongoClient(MONGO_URI)
-db_nosql = mongo_client["esports_league"]
-match_col = db_nosql["match_stats"]
+import re
 
-conn_str = (
-    f"DRIVER={{ODBC Driver 17 for SQL Server}};"
-    f"SERVER={os.getenv('MSSQL_SERVER')};"
-    f"DATABASE={os.getenv('MSSQL_DATABASE')};"
-    f"UID={os.getenv('MSSQL_USER')};"
-    f"PWD={os.getenv('MSSQL_PASS')}"
-)
+
+def odbc_value(value):
+    return "{" + value.replace("}", "}}") + "}"
 
 
 def build_player_stats_pipeline(season_id: str) -> list:
     return [
         {"$match": {"season_id": season_id}},
+        {"$sort": {"match_date": 1, "match_id": 1}},
         {"$unwind": "$teams"},
         {"$unwind": "$teams.players"},
         {
@@ -55,8 +49,8 @@ def build_player_stats_pipeline(season_id: str) -> list:
                 "_id": {
                     "player_id": "$teams.players.player_id",
                     "season_id": "$season_id",
-                    "team_id":   "$team_id",
                 },
+                "team_id": {"$last": "$team_id"},
                 "total_matches":  {"$sum": 1},
                 "total_kills":    {"$sum": "$teams.players.kills"},
                 "total_deaths":   {"$sum": "$teams.players.deaths"},
@@ -85,28 +79,38 @@ def build_player_stats_pipeline(season_id: str) -> list:
     ]
 
 
-def sync_player_season_stats(season_id: str = "SS2025"):
+def sync_player_season_stats(season_id: str):
+    name = os.environ["SQL_DATABASE"]
+    if not re.fullmatch(r"EsportsV2(?:_[A-Za-z0-9]+)?", name) or not re.fullmatch(r"[A-Za-z0-9_-]{1,10}", season_id):
+        raise ValueError("Expected V2 database and season ID")
+    server = os.environ["SQL_SERVER"] + "," + os.getenv("SQL_PORT", "1433")
+    conn_str = (
+        "DRIVER={ODBC Driver 17 for SQL Server};"
+        f"SERVER={odbc_value(server)};DATABASE={name};"
+        f"UID={odbc_value(os.environ['SQL_USER'])};PWD={odbc_value(os.environ['SQL_PASSWORD'])}"
+    )
+    mongo_client = pymongo.MongoClient(os.environ["MONGODB_URI"], serverSelectionTimeoutMS=5000)
     connection = None
-    cursor = None
     try:
-        print(f"[1/4] Dang chay aggregation pipeline MongoDB cho season {season_id}...")
-        pipeline = build_player_stats_pipeline(season_id)
-        player_stats = list(match_col.aggregate(pipeline))
-        print(f"      OK Tong hop xong {len(player_stats)} player records.")
-
-        if not player_stats:
-            print("      WARN Khong co du lieu de sync.")
-            return
-
-        print("[2/4] Dang ket noi MS SQL Server...")
-        connection = pyodbc.connect(conn_str)
+        db = mongo_client.get_default_database()
+        if db.name != name:
+            raise ValueError("Database names must match")
+        connection = pyodbc.connect(conn_str, timeout=5)
         cursor = connection.cursor()
-        print("      OK Ket noi thanh cong.")
-
-        print("[3/4] Kiem tra bang PlayerSeasonStats...")
-        cursor.execute("SELECT COUNT(*) FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_NAME = 'PlayerSeasonStats'")
-        print("      OK Bang san sang.")
-
+        cursor.execute("SET XACT_ABORT ON")
+        cursor.execute("SELECT SeasonID FROM Seasons WITH (UPDLOCK,HOLDLOCK) WHERE SeasonID=?", season_id)
+        if not cursor.fetchone():
+            raise ValueError("Unknown season")
+        cursor.execute("SELECT MatchID, Revision FROM Matches WITH(HOLDLOCK) WHERE SeasonID=? AND Revision>0", season_id)
+        expected = {row[0]: row[1] for row in cursor.fetchall()}
+        docs = list(db.match_stats.find({"season_id": season_id}, {"match_id": 1, "revision": 1}))
+        if len(docs) != len(expected) or expected != {d["match_id"]: d["revision"] for d in docs}:
+            raise ValueError("Reconcile season before rebuilding")
+        player_stats = list(db.match_stats.aggregate(build_player_stats_pipeline(season_id)))
+        # Reset the derived cache so revoked results no longer contribute.
+        cursor.execute("""UPDATE PlayerSeasonStats SET TotalMatches=0,TotalKills=0,TotalDeaths=0,
+            TotalAssists=0,TotalGold=0,AvgKDA=0,AvgGPM=0,WinRate=0,LastSyncedAt=sysutcdatetime()
+            WHERE SeasonID=?""", season_id)
         upsert_sql = """
             MERGE PlayerSeasonStats AS target
             USING (VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)) AS source
@@ -117,6 +121,7 @@ def sync_player_season_stats(season_id: str = "SS2025"):
                AND target.SeasonID = source.SeasonID
             WHEN MATCHED THEN
                 UPDATE SET
+                    TeamID = source.TeamID,
                     TotalMatches  = source.TotalMatches,
                     TotalKills    = source.TotalKills,
                     TotalDeaths   = source.TotalDeaths,
@@ -125,7 +130,7 @@ def sync_player_season_stats(season_id: str = "SS2025"):
                     AvgKDA        = source.AvgKDA,
                     AvgGPM        = source.AvgGPM,
                     WinRate       = source.WinRate,
-                    LastSyncedAt  = GETDATE()
+                    LastSyncedAt  = SYSUTCDATETIME()
             WHEN NOT MATCHED THEN
                 INSERT (PlayerID, SeasonID, TeamID, TotalMatches,
                         TotalKills, TotalDeaths, TotalAssists, TotalGold,
@@ -141,9 +146,8 @@ def sync_player_season_stats(season_id: str = "SS2025"):
         for rec in player_stats:
             pid     = rec["_id"]["player_id"]
             sid     = rec["_id"]["season_id"]
-            tid     = rec["_id"]["team_id"]
-            try:
-                cursor.execute(upsert_sql, (
+            tid     = rec["team_id"]
+            cursor.execute(upsert_sql, (
                     pid, sid, tid,
                     int(rec.get("total_matches", 0)),
                     int(rec.get("total_kills",   0)),
@@ -154,25 +158,26 @@ def sync_player_season_stats(season_id: str = "SS2025"):
                     float(rec.get("avg_gpm",  0)),
                     float(rec.get("win_rate", 0)),
                 ))
-                success_count += 1
-            except Exception as row_err:
-                print(f"      WARN Bo qua {pid}/{sid}: {row_err}")
+            success_count += 1
 
+        cursor.execute("INSERT AuditLog(Action,Resource) VALUES('batch.rebuild',?)", season_id)
         connection.commit()
         print(f"      OK Upsert thanh cong {success_count}/{len(player_stats)} records.")
         print("\nSync hoan tat! Polyglot Persistence: raw data o MongoDB -> summary o SQL.")
 
-    except Exception as e:
-        print(f"\nLoi sync: {e}")
+    except Exception:
+        print("Sync failed")
         if connection:
             connection.rollback()
+        raise
     finally:
-        if cursor:     cursor.close()
         if connection: connection.close()
         mongo_client.close()
 
 
 if __name__ == "__main__":
     import sys
-    season = sys.argv[1] if len(sys.argv) > 1 else "SS2025"
+    if len(sys.argv) != 2:
+        raise SystemExit("Supply one season ID")
+    season = sys.argv[1]
     sync_player_season_stats(season)

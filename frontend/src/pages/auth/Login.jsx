@@ -115,7 +115,7 @@ const Login = () => {
       login(res.data.token, res.data.user);
       const role = res.data.user.role;
       if (role === "ADMIN") navigate("/admin");
-      else if (["ANALYST", "COACH"].includes(role)) navigate("/analyst");
+      else if (["ANALYST"].includes(role)) navigate("/analyst");
       else navigate("/");
     } catch (err) {
       setError(

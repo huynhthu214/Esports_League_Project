@@ -3,7 +3,7 @@ const { MongoClient } = require("mongodb");
 
 // Direct connection - không dùng SRV DNS
 const uri =
-  "mongodb://esports_league:nhom09123@ac-qzc1ssg-shard-00-00.mtn2vb1.mongodb.net:27017,ac-qzc1ssg-shard-00-01.mtn2vb1.mongodb.net:27017,ac-qzc1ssg-shard-00-02.mtn2vb1.mongodb.net:27017/esports_league?replicaSet=atlas-omgois&ssl=true&authSource=admin";
+  process.env.LEGACY_MONGODB_URI;
 
 async function createIndexes() {
   const client = new MongoClient(uri, {

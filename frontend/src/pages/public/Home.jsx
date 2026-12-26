@@ -194,8 +194,7 @@ const Home = () => {
 
   useEffect(() => {
     let mounted = true;
-    setLoading(true);
-    setError("");
+
 
     axiosClient
       .get("/admin/seasons")

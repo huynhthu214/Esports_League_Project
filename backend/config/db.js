@@ -15,6 +15,7 @@ const sqlConfig = {
 let sqlPool = null;
 
 const connectSQL = async () => {
+  if(!/^EsportsV2(_[A-Za-z0-9]+)?$/.test(sqlConfig.database)) throw Error("Expected dedicated V2 SQL database");
   sqlPool = await sql.connect(sqlConfig);
   console.log("✅ MS SQL Server connected");
   return sqlPool;
@@ -31,27 +32,16 @@ let mongoDb = null;
 
 const connectMongo = async () => {
   try {
-    mongoClient = new MongoClient(process.env.MONGODB_URI, {
-      serverSelectionTimeoutMS: 5000,
-    });
-    await mongoClient.connect();
-    // Lấy tên DB từ URI (phần sau dấu / cuối cùng, trước dấu ?)
-    const dbName =
-      process.env.MONGODB_URI.split("/").pop().split("?")[0] ||
-      "esports_league";
-    mongoDb = mongoClient.db(dbName);
-    console.log(`✅ MongoDB Atlas connected — db: ${dbName}`);
-  } catch (err) {
-    console.warn(
-      "⚠️  MongoDB không kết nối được — analytics sẽ không hoạt động.",
-    );
-    console.warn("   Lý do:", err.message.split("\n")[0]);
-  }
+    mongoClient ??= new MongoClient(process.env.MONGODB_URI, {serverSelectionTimeoutMS:3000});
+    if(mongoClient.db().databaseName!==sqlConfig.database)return false;
+    mongoDb = mongoClient.db();
+    await mongoDb.command({ping:1});
+    return true;
+  } catch { return false; }
 };
-
 const getMongoDb = () => {
-  if (!mongoDb) throw new Error("MongoDB chưa kết nối");
+  if (!mongoDb) throw Error("Analytics unavailable");
   return mongoDb;
 };
-
-module.exports = { connectSQL, connectMongo, getPool, getMongoDb, sql };
+const close = async () => Promise.all([sqlPool?.close(),mongoClient?.close()]);
+module.exports = { connectSQL, connectMongo, getPool, getMongoDb, sql, sqlConfig, close };

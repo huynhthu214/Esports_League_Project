@@ -52,7 +52,7 @@ const MatchHistory = () => {
         setError("Không tải được mùa giải.");
         setLoading(false);
       });
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  }, []);
 
   const handleSeasonChange = (e) => {
     setSeasonId(e.target.value);

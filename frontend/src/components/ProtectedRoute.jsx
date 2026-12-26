@@ -21,8 +21,8 @@ const ProtectedRoute = ({ children, requiredRole }) => {
   if (requiredRole) {
     const roleHierarchy = {
       ADMIN: ["ADMIN"],
-      ANALYST: ["ADMIN", "ANALYST", "COACH"],
-      FAN: ["ADMIN", "ANALYST", "COACH", "FAN"],
+      ANALYST: ["ADMIN", "ANALYST"],
+      FAN: ["ADMIN", "ANALYST", "FAN"],
     };
     const allowed = roleHierarchy[requiredRole] || [requiredRole];
     if (!allowed.includes(user.role)) {

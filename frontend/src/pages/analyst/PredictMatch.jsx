@@ -95,7 +95,7 @@ const PredictMatch = () => {
             Dự Đoán Trận Đấu
           </h1>
           <p className="text-sm font-medium text-slate-400 mt-1">
-            Dự đoán dựa trên tỉ lệ thắng (50%) + điểm số (30%) + phong độ gần
+            Heuristic dựa trên tỉ lệ thắng (50%) + điểm số (30%) + phong độ gần
             đây (20%).
           </p>
         </div>
@@ -267,7 +267,7 @@ const PredictMatch = () => {
                   className="text-xs uppercase tracking-widest text-center mb-2"
                   style={{ color: "rgba(148,163,184,.4)" }}
                 >
-                  Xác suất thắng
+                  Tỉ trọng điểm dự đoán
                 </div>
                 <div className="flex h-3 rounded-full overflow-hidden">
                   <div

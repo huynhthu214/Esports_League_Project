@@ -59,7 +59,7 @@ exports.getPlayerForm = async (req, res) => {
       return res.status(404).json({ message: "Không tìm thấy dữ liệu." });
     res.json(result[0]);
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    res.status(500).json({ error: "Analytics unavailable" });
   }
 };
 
@@ -110,7 +110,7 @@ exports.comparePlayers = async (req, res) => {
       .toArray();
     res.json(result);
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    res.status(500).json({ error: "Analytics unavailable" });
   }
 };
 
@@ -150,7 +150,7 @@ exports.getTeamH2H = async (req, res) => {
       .toArray();
     res.json(result);
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    res.status(500).json({ error: "Analytics unavailable" });
   }
 };
 
@@ -267,7 +267,7 @@ exports.getMetaHeroes = async (req, res) => {
 
     res.json({ total_picks: totalPicks, heroes });
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    res.status(500).json({ error: "Analytics unavailable" });
   }
 };
 
@@ -322,7 +322,7 @@ exports.getSeasonReport = async (req, res) => {
       top_heroes: heroStats,
     });
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    res.status(500).json({ error: "Analytics unavailable" });
   }
 };
 
@@ -330,7 +330,7 @@ exports.getSeasonReport = async (req, res) => {
 exports.predictMatch = async (req, res) => {
   try {
     const { team1, team2, seasonId } = req.query;
-    if (!team1 || !team2 || !seasonId)
+    if (!team1 || !team2 || !seasonId || team1===team2)
       return res
         .status(400)
         .json({ message: "Thiếu team1, team2 hoặc seasonId." });
@@ -376,23 +376,21 @@ exports.predictMatch = async (req, res) => {
       standRes.recordset.find(
         (t) => t.TeamID === team2 || t.ShortName === team2,
       ) || {};
-    const t1m = formRes.find((t) => t._id === team1) || {
-      recent_wins: 0,
-      recent_matches: 1,
-    };
-    const t2m = formRes.find((t) => t._id === team2) || {
-      recent_wins: 0,
-      recent_matches: 1,
-    };
+    const t1m = formRes.find(t=>t._id===team1);
+    const t2m = formRes.find(t=>t._id===team2);
+    if(!t1m||!t2m||!t1sql.TeamID||!t2sql.TeamID)
+      return res.status(422).json({message:"Chưa đủ dữ liệu đã đồng bộ để dự đoán."});
+    const maxPoints=Math.max(1,...standRes.recordset.map(t=>t.Points));
     const sc = (sq, mo) =>
       (sq.WinRate || 0) * 0.5 +
-      (sq.Points || 0) * 0.3 +
+      (100 * sq.Points / maxPoints) * 0.3 +
       (mo.recent_matches > 0
         ? (mo.recent_wins / mo.recent_matches) * 100 * 0.2
         : 0);
     const s1 = sc(t1sql, t1m),
       s2 = sc(t2sql, t2m),
-      total = s1 + s2 || 1;
+      total = s1 + s2;
+    if (!total) return res.status(422).json({message:"Chưa có trận thắng để so sánh."});
     res.json({
       team1: {
         id: team1,
@@ -416,10 +414,10 @@ exports.predictMatch = async (req, res) => {
       },
       prediction: s1 > s2 ? t1sql.ShortName || team1 : t2sql.ShortName || team2,
       confidence: +((Math.abs(s1 - s2) / total) * 100).toFixed(1),
-      note: "Win Rate (50%) + Điểm SQL (30%) + Form MongoDB (20%)",
+      note: "Heuristic · Tỉ lệ thắng 50% + điểm so với đội dẫn đầu 30% + phong độ trong 10 trận chung gần nhất 20%.",
     });
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    res.status(500).json({ error: "Analytics unavailable" });
   }
 };
 
@@ -502,7 +500,7 @@ exports.getPlayerTimeseries = async (req, res) => {
 
     res.json({ playerId, seasonId: seasonId || null, data: rows });
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    res.status(500).json({ error: "Analytics unavailable" });
   }
 };
 
@@ -563,7 +561,7 @@ exports.compareTeams = async (req, res) => {
 
     res.json(rows);
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    res.status(500).json({ error: "Analytics unavailable" });
   }
 };
 

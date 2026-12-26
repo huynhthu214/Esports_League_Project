@@ -2,7 +2,7 @@
 const { MongoClient } = require("mongodb");
 
 const uri =
-  "mongodb+srv://esports_league:nhom09123@cluster0.mtn2vb1.mongodb.net/";
+  process.env.LEGACY_MONGODB_URI;
 const SEASON = "SS2025";
 const PLAYER = "P001";
 

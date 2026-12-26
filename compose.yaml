@@ -1,0 +1,69 @@
+name: esports-hub-v2
+x-app: &app
+  SQL_SERVER: sqlserver
+  SQL_DATABASE: EsportsV2
+  SQL_USER: hub_app
+  SQL_PASSWORD: ${APP_PASSWORD:?Set APP_PASSWORD}
+  MONGODB_URI: mongodb://hub_app:${MONGO_PASSWORD:?Set MONGO_PASSWORD}@mongodb:27017/EsportsV2
+services:
+  sqlserver:
+    image: mcr.microsoft.com/mssql/server@sha256:2dca9ee5cd5316952d9b6ef4a0c088ac95b55e3502accdda0fc12ad6ede7b905
+    environment:
+      ACCEPT_EULA: Y
+      MSSQL_PID: Developer
+      MSSQL_SA_PASSWORD: ${SA_PASSWORD:?Set SA_PASSWORD}
+    volumes: [sql-data:/var/opt/mssql]
+    mem_limit: 3g
+    healthcheck:
+      test: ["CMD-SHELL", "SQLCMDPASSWORD=\"$$MSSQL_SA_PASSWORD\" /opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -C -Q 'SELECT 1' -b"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+  mongodb:
+    image: mongo:7.0.16
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: hub_root
+      MONGO_INITDB_ROOT_PASSWORD: ${MONGO_ROOT_PASSWORD:?Set MONGO_ROOT_PASSWORD}
+      MONGO_PASSWORD: ${MONGO_PASSWORD}
+    volumes:
+      - mongo-data:/data/db
+      - ./infra/init.js:/docker-entrypoint-initdb.d/01-user.js:ro
+    healthcheck:
+      test: ["CMD-SHELL", "mongosh --quiet --username hub_app --password \"$$MONGO_PASSWORD\" --authenticationDatabase EsportsV2 --eval 'db.runCommand({ping:1})'"]
+      interval: 10s
+      timeout: 8s
+      retries: 20
+  migrate:
+    build: ./backend
+    command: ["sh","-c","node migrate.js && node provision.js"]
+    environment:
+      SQL_SERVER: sqlserver
+      SQL_DATABASE: EsportsV2
+      SQL_USER: sa
+      SQL_PASSWORD: ${SA_PASSWORD}
+      APP_PASSWORD: ${APP_PASSWORD}
+    depends_on:
+      sqlserver: {condition: service_healthy}
+  backend:
+    build: ./backend
+    environment:
+      <<: *app
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET}
+      UI_ORIGIN: http://localhost:5173
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+    restart: on-failure
+  sync-worker:
+    build: ./backend
+    command: ["node","jobs/worker.js"]
+    environment: *app
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+    restart: on-failure
+  frontend:
+    build: ./frontend
+    ports: ["127.0.0.1:5173:80"]
+    depends_on: [backend]
+volumes:
+  sql-data:
+  mongo-data:

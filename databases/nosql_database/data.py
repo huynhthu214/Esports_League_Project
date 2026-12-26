@@ -20,7 +20,7 @@ import random
 from datetime import datetime, timedelta
 
 # ── Kết nối ──────────────────────────────────────────────────────
-URI = "mongodb+srv://esports_league:nhom09123@cluster0.mtn2vb1.mongodb.net/"
+URI = __import__("os").environ["LEGACY_MONGODB_URI"]
 client = MongoClient(URI)
 db = client["esports_league"]
 col = db["match_stats"]

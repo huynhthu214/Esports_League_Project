@@ -40,10 +40,10 @@ const METRICS = [
 ];
 
 const ComparePlayers = () => {
-  const [mode, setMode] = useState("players"); // players | teams
+  const [mode, setMode] = useState(()=>window.location.pathname==="/analyst/teams"?"teams":"players"); // players | teams
   const [players, setPlayers] = useState([]);
   const [teams, setTeams] = useState([]);
-  const [externalStatus, setExternalStatus] = useState(null);
+
   const [p1, setP1] = useState("");
   const [p2, setP2] = useState("");
   const [result, setResult] = useState([]);
@@ -62,10 +62,7 @@ const ComparePlayers = () => {
       .get("/admin/teams")
       .then((r) => setTeams(r.data?.data || []))
       .catch(() => {});
-    axiosClient
-      .get("/analytics/external/status")
-      .then((r) => setExternalStatus(r.data))
-      .catch(() => {});
+
   }, []);
 
   const handleCompare = () => {
@@ -288,7 +285,7 @@ const ComparePlayers = () => {
             ))}
           </div>
           <button
-            onClick={mode === "players" ? handleCompare : handleCompareTeams}
+            data-compare="true" onClick={mode === "players" ? handleCompare : handleCompareTeams}
             disabled={loading || !p1 || !p2}
             className="w-full py-2.5 rounded-xl text-sm font-black uppercase tracking-widest text-white disabled:opacity-40 transition-all hover:scale-[1.01]"
             style={{

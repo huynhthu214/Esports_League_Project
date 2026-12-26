@@ -38,7 +38,7 @@ router.get("/players", getPlayers);
 router.get("/players/:id/profile", getPlayerProfile);
 router.get("/leaderboards/players", getPlayerLeaderboard);
 router.get("/leaderboards/teams", getTeamStandings);
-router.get("/rosters/:teamId", getTeamRoster);
+
 router.get("/transfers", getTransferHistory);
 router.get("/season-teams", getSeasonTeams);
 router.get("/dashboard", getDashboardStats);
@@ -88,4 +88,5 @@ router.patch(
   activatePlayer,
 );
 
+router.get("/rosters/:teamId", getTeamRoster);
 module.exports = router;

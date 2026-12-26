@@ -173,7 +173,7 @@ const PlayerManagement = () => {
     try {
       const r = await axiosClient.get("/admin/players/next-id");
       setCreateForm((f) => ({ ...f, playerId: r.data?.nextId || "" }));
-    } catch {}
+    } catch { /* Server allocates a missing ID on save. */ }
   };
 
   const submitCreate = async () => {

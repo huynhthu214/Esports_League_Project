@@ -26,17 +26,17 @@ const { getPool, sql } = require("../config/db");
 const register = async (req, res) => {
   const { username, password, role = "FAN" } = req.body;
 
-  if (!username || !password) {
+  if (typeof username !== "string" || !/^[\w.-]{3,50}$/.test(username) || typeof password !== "string" || !password || Buffer.byteLength(password)>72) {
     return res
       .status(400)
       .json({ message: "Vui lòng nhập username và password." });
   }
-  if (password.length < 6) {
+  if (password.length < 10) {
     return res
       .status(400)
-      .json({ message: "Password phải có ít nhất 6 ký tự." });
+      .json({ message: "Password phải có ít nhất 10 ký tự." });
   }
-  if (!["ADMIN", "ANALYST", "COACH", "FAN"].includes(role)) {
+  if (role !== "FAN") {
     return res.status(400).json({ message: "Role không hợp lệ." });
   }
 
@@ -59,7 +59,7 @@ const register = async (req, res) => {
       .request()
       .input("uname", sql.NVarChar(100), username)
       .input("hash", sql.NVarChar(255), hash)
-      .input("role", sql.VarChar(20), role).query(`
+      .input("role", sql.VarChar(20), "FAN").query(`
         INSERT INTO Users (Username, PasswordHash, Role)
         OUTPUT INSERTED.UserID
         VALUES (@uname, @hash, @role)
@@ -70,7 +70,7 @@ const register = async (req, res) => {
       userId: result.recordset[0].UserID,
     });
   } catch (err) {
-    console.error("register error:", err.message);
+    if([2601,2627].includes(err.number))return res.status(409).json({message:"Username unavailable"});
     // Bắt lỗi khi bảng Users chưa được tạo
     if (err.message?.includes("Invalid object name 'Users'")) {
       return res.status(500).json({
@@ -91,7 +91,7 @@ const register = async (req, res) => {
 const login = async (req, res) => {
   const { username, password } = req.body;
 
-  if (!username || !password) {
+  if (typeof username !== "string" || !/^[\w.-]{3,50}$/.test(username) || typeof password !== "string" || !password || Buffer.byteLength(password)>72) {
     return res
       .status(400)
       .json({ message: "Vui lòng nhập username và password." });
@@ -125,7 +125,7 @@ const login = async (req, res) => {
     const token = jwt.sign(
       { userId: user.UserID, username: user.Username, role: user.Role },
       process.env.JWT_SECRET,
-      { expiresIn: process.env.JWT_EXPIRES_IN || "7d" },
+      { expiresIn: "1h" },
     );
 
     res.json({

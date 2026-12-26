@@ -3,7 +3,7 @@ import random
 from datetime import datetime, timedelta
 
 # 1. KẾT NỐI TỚI MONGODB ATLAS CỦA BẠN
-uri = "mongodb+srv://esports_league:nhom09123@cluster0.mtn2vb1.mongodb.net/"
+uri = __import__("os").environ["LEGACY_MONGODB_URI"]
 client = MongoClient(uri)
 db = client['esports_league']
 collection = db['match_stats']

@@ -1,33 +1,25 @@
 {
   "name": "esports-league",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "description": "",
-  "main": "create_indexes.js",
+  "main": "server.js",
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1",
-    "start": "node server.js"
+    "test": "node --test",
+    "start": "node server.js",
+    "worker": "node jobs/worker.js",
+    "migrate": "node migrate.js"
   },
   "keywords": [],
   "author": "",
   "license": "ISC",
   "type": "commonjs",
   "dependencies": {
-    "@tailwindcss/vite": "^4.2.2",
-    "axios": "^1.13.6",
     "bcrypt": "^6.0.0",
-    "chart.js": "^4.5.1",
     "cors": "^2.8.6",
     "dotenv": "^17.3.1",
     "express": "^5.2.1",
     "jsonwebtoken": "^9.0.3",
-    "jwt-decode": "^4.0.0",
     "mongodb": "^7.2.0",
-    "mongoose": "^9.3.1",
-    "mssql": "^12.2.1",
-    "oracledb": "^6.10.0",
-    "pdfkit": "^0.18.0",
-    "react-chartjs-2": "^5.3.1",
-    "react-router-dom": "^7.13.1",
-    "tailwindcss": "^4.2.2"
+    "mssql": "^12.2.1"
   }
 }

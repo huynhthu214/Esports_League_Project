@@ -9,7 +9,7 @@ const STYLE = `
 `;
 
 const Register = () => {
-  const [form, setForm] = useState({ username: "", password: "", role: "FAN" });
+  const [form, setForm] = useState({ username: "", password: "" });
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
   const [loading, setLoading] = useState(false);
@@ -90,36 +90,11 @@ const Register = () => {
               value={form.password}
               onChange={handleChange}
               className="w-full bg-slate-950/50 border border-slate-700 text-slate-200 rounded-lg px-4 py-2.5 text-sm focus:outline-none focus:border-cyan-500 focus:ring-1 focus:ring-cyan-500 transition-all placeholder-slate-600"
-              placeholder="Ít nhất 6 ký tự"
+              placeholder="Ít nhất 10 ký tự"
               required
-              minLength={6}
+              minLength={10}
             />
           </div>
-          <div>
-            <label className="block text-sm font-medium text-slate-300 mb-1.5">
-              Vai trò (Role)
-            </label>
-            <select
-              name="role"
-              value={form.role}
-              onChange={handleChange}
-              className="w-full bg-slate-950/50 border border-slate-700 text-slate-200 rounded-lg px-4 py-2.5 text-sm focus:outline-none focus:border-cyan-500 focus:ring-1 focus:ring-cyan-500 transition-all appearance-none"
-            >
-              <option value="FAN" className="bg-slate-900 text-slate-200">
-                FAN - Người hâm mộ
-              </option>
-              <option value="ANALYST" className="bg-slate-900 text-slate-200">
-                ANALYST - Chuyên viên phân tích
-              </option>
-              <option
-                value="ADMIN"
-                className="bg-slate-900 text-red-400 font-semibold"
-              >
-                ADMIN - Ban tổ chức
-              </option>
-            </select>
-          </div>
-
           <button
             type="submit"
             disabled={loading}

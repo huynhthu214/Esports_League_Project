@@ -34,7 +34,7 @@ const getSeasons = async (req, res) => {
     const result = await getPool()
       .request()
       .query(
-        `SELECT SeasonID, SeasonName, StartDate, EndDate, Status, Format, MaxTeams
+        `SELECT SeasonID, SeasonName, StartDate, EndDate, Status, Format, MaxTeams, RegistrationEnd, ArchivedAt
        FROM Seasons ORDER BY StartDate DESC`,
       );
     res.json({ data: result.recordset });
@@ -297,7 +297,7 @@ const registerRoster = async (req, res) => {
       data: row,
     });
   } catch (err) {
-    console.error("registerRoster:", err.message);
+    if(err.number===50000 || err.number===2601 || err.number===2627)return res.status(409).json({message:"Roster không hợp lệ hoặc đội chưa đăng ký."});
     // Trigger message có prefix "❌ VI PHẠM:" hoặc "❌"
     if (err.message?.includes("VI PHẠM") || err.message?.includes("❌")) {
       return res
@@ -324,6 +324,7 @@ const registerRoster = async (req, res) => {
 //   Nếu lỗi → ROLLBACK tự động trong CATCH của SP
 // ================================================================
 const transferPlayer = async (req, res) => {
+  const approvedBy=req.user.username;
   const {
     playerId,
     fromTeamId,
@@ -331,7 +332,7 @@ const transferPlayer = async (req, res) => {
     seasonId,
     transferFee = 0,
     reason = null,
-    approvedBy = null,
+
   } = req.body;
 
   if (!playerId || !fromTeamId || !toTeamId || !seasonId) {
@@ -361,11 +362,8 @@ const transferPlayer = async (req, res) => {
     });
   } catch (err) {
     // SP đã ROLLBACK bên trong, đây là lỗi được ném ra sau rollback
-    console.error("transferPlayer ROLLBACK:", err.message);
-    res.status(500).json({
-      type: "ROLLBACK",
-      message:
-        err.message || "Chuyển nhượng thất bại. Transaction đã ROLLBACK.",
+    res.status(err.number===50000?409:500).json({
+      type:"ROLLBACK", message:"Chuyển nhượng thất bại. Transaction đã ROLLBACK."
     });
   }
 };
@@ -928,57 +926,25 @@ const getSeasonTeams = async (req, res) => {
 // Body: { seasonId: "SS2025", teamIds: ["SGD", "HNL", "FLC"] }
 // Gọi sp_RegisterTeamToSeason cho từng đội (không có player, chỉ thêm SeasonTeams)
 // ================================================================
-const registerSeasonTeams = async (req, res) => {
-  const { seasonId, teamIds } = req.body;
-
-  if (!seasonId || !Array.isArray(teamIds) || teamIds.length === 0) {
-    return res
-      .status(400)
-      .json({ message: "Thiếu seasonId hoặc danh sách đội." });
-  }
-
-  try {
-    const pool = getPool();
-    const results = [];
-    const errors = [];
-
-    for (const teamId of teamIds) {
-      try {
-        // Dùng MERGE để tránh duplicate — không dùng SP vì SP kèm roster
-        await pool
-          .request()
-          .input("SeasonID", sql.VarChar(10), seasonId)
-          .input("TeamID", sql.VarChar(10), teamId).query(`
-            MERGE SeasonTeams AS target
-            USING (VALUES (@SeasonID, @TeamID)) AS source (SeasonID, TeamID)
-            ON target.SeasonID = source.SeasonID AND target.TeamID = source.TeamID
-            WHEN NOT MATCHED THEN
-              INSERT (SeasonID, TeamID, Status) VALUES (@SeasonID, @TeamID, 'ACTIVE')
-            WHEN MATCHED AND target.Status != 'ACTIVE' THEN
-              UPDATE SET target.Status = 'ACTIVE';
-          `);
-        results.push(teamId);
-      } catch (e) {
-        errors.push({ teamId, error: e.message });
-      }
+const registerSeasonTeams = async (req,res)=>{
+  const {id,check,transaction}=require("../services/results");
+  const {seasonId,teamIds}=req.body||{};
+  check(id(seasonId)&&Array.isArray(teamIds)&&teamIds.length>0&&teamIds.length<=32&&teamIds.every(id),"Invalid registration");
+  await transaction(async tx=>{
+    const {recordset:[season]}=await tx.request().input("s",seasonId).query(`
+      SELECT MaxTeams,(SELECT COUNT(*) FROM SeasonTeams WHERE SeasonID=@s) UsedSlots
+      FROM Seasons WITH(UPDLOCK,HOLDLOCK) WHERE SeasonID=@s AND Status IN ('ACTIVE','UPCOMING') AND (RegistrationEnd IS NULL OR RegistrationEnd>=CAST(sysutcdatetime() AS date))`);
+    check(season&&season.UsedSlots+teamIds.length<=season.MaxTeams,"Season closed or full",409);
+    for(const team of teamIds){
+      const r=await tx.request().input("s",seasonId).input("t",team).query(`
+        INSERT SeasonTeams(SeasonID,TeamID) SELECT @s,TeamID FROM Teams WHERE TeamID=@t AND IsActive=1
+        AND NOT EXISTS(SELECT 1 FROM SeasonTeams WHERE SeasonID=@s AND TeamID=@t)`);
+      check(r.rowsAffected[0]===1,"Duplicate or inactive team",409);
     }
-
-    if (results.length === 0) {
-      return res.status(400).json({
-        message: "Không thể đăng ký bất kỳ đội nào.",
-        errors,
-      });
-    }
-
-    res.json({
-      message: `✅ Đã đăng ký ${results.length}/${teamIds.length} đội vào mùa ${seasonId}.`,
-      registered: results,
-      errors: errors.length > 0 ? errors : undefined,
-    });
-  } catch (err) {
-    console.error("registerSeasonTeams:", err.message);
-    res.status(500).json({ message: err.message });
-  }
+    await tx.request().input("s",seasonId).input("actor",req.user.userId).input("request",req.requestId)
+      .query("EXEC RebuildStandings @s; INSERT AuditLog(Actor,Action,Resource,RequestId) VALUES(@actor,'season.register',@s,@request)");
+  });
+  res.json({message:"Đã đăng ký đội",registered:teamIds});
 };
 
 const getAvailablePlayers = async (req, res) => {
@@ -994,9 +960,9 @@ const getAvailablePlayers = async (req, res) => {
         SELECT p.PlayerID, p.Nickname, p.Position, p.IsActive,
                t.ShortName AS CurrentTeam
         FROM Players p
-        LEFT JOIN Rosters r 
-          ON r.PlayerID = p.PlayerID 
-          AND r.SeasonID = @sid 
+        LEFT JOIN Rosters r
+          ON r.PlayerID = p.PlayerID
+          AND r.SeasonID = @sid
           AND r.Status = 'ACTIVE'
         LEFT JOIN Teams t ON t.TeamID = r.TeamID
         WHERE p.IsActive = 1

@@ -130,14 +130,18 @@ const MatchDetail = () => {
                 <div
                   className={`text-sm font-bold mt-2 px-3 py-1 rounded-full inline-block ${team.result === "WIN" ? "bg-emerald-500/20 text-emerald-400 border border-emerald-500/30" : "bg-red-500/10 text-red-400 border border-red-500/20"}`}
                 >
-                  {team.result === "WIN" ? "THẮNG" : "THUA"}
+                  {team.result === "WIN" ? "THẮNG" : team.result === "LOSS" ? "THUA" : "CHƯA ĐẤU"}
                 </div>
               </div>
             ))}
           </div>
         </div>
 
-        {/* Player stats per team */}
+        <div className="my-5 rounded-xl bg-slate-900 p-4">
+          <strong>{detail.Team1Score} – {detail.Team2Score}</strong> · MVP {detail.MVPNickname||"N/A"} · {detail.DurationMinutes?detail.DurationMinutes+" phút":"N/A"}
+          {detail.games?.map((g,i)=><details key={i}><summary>Game {i+1} · {g.winner}</summary>{g.players.map(p=><p key={p.player_id}>{p.player_id} · {p.kills}/{p.deaths}/{p.assists} · {p.gold} gold</p>)}</details>)}
+        </div>
+        {detail.WinnerTeamID && !detail.analyticsAvailable && <p role="status">Thống kê đang chờ đồng bộ hoặc tạm thời không khả dụng.</p>}
         {detail.teams?.map((team, ti) => (
           <div
             key={ti}

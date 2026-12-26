@@ -176,7 +176,7 @@ const SeasonTeamForm = () => {
                       <button
                         type="button"
                         key={team.TeamID}
-                        onClick={() => toggleTeam(team.TeamID)}
+                        data-team={team.TeamID} onClick={() => toggleTeam(team.TeamID)}
                         className={`flex items-center gap-3 p-3 rounded-xl border text-left transition-all ${
                           checked
                             ? "bg-yellow-500/10 border-yellow-500/50 text-yellow-300"

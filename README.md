@@ -1,157 +1,132 @@
-# Esports League Project
+# Esports League Hub 2.0
 
-Hệ thống quản lý và phân tích giải đấu Esports — Polyglot Persistence (SQL Server + MongoDB).
+**Multi-Database Tournament Management & Analytics Platform**
 
-## Kiến trúc hệ thống
+## Project overview
 
-```
-Frontend (React + Vite)  ←→  Backend (Node.js/Express)
-                                    ↓              ↓
-                           MS SQL Server      MongoDB
-                           (Entity data)   (Match logs)
-                                    ↑
-                           sync_standings.py
-                           (Aggregated stats)
-```
+A local tournament management and analytics portfolio project built with React, Vite, Express, SQL Server and MongoDB. The v2.0.0 baseline focuses on match consistency, recovery and inspection of analytical data.
 
-**Lý do phân chia SQL / NoSQL (CAP Theorem):**
-- **SQL Server (CP):** Roster, Standings, Transfers — cần ACID, không chấp nhận inconsistency. Trigger bảo vệ ràng buộc nghiệp vụ.
-- **MongoDB (AP):** MatchStats — document lồng nhau (match→teams→players), schema linh hoạt, ghi nhanh. Eventual consistency chấp nhận được với dữ liệu lịch sử.
+![Data Management Center](docs/screenshots/v2/data-management.png)
 
----
+## Key features
 
-## Yêu cầu cài đặt
+- Browse tournaments, scheduled fixtures, match results, playoff brackets, standings and team and player profiles.
+- Register teams, manage rosters and transfers, preview round-robin schedules and publish a playoff round from confirmed winners.
+- Record a series or individual game lines, MVP and duration. Correct or revoke results under revision checks.
+- View delivery attempts and audit logs. Check season integrity, retry failed deliveries and rebuild season statistics after confirmation.
+- Filter dashboard metrics and export shared report tables to CSV or Excel. Match prediction is a weighted heuristic.
 
-| Công cụ | Phiên bản |
-|---------|-----------|
-| Node.js | >= 18.x |
-| Python | >= 3.10 |
-| MS SQL Server | 2019 / 2022 |
-| MongoDB | >= 6.0 |
-| ODBC Driver | 17 for SQL Server |
+## Technology stack
 
----
+|Layer|Technologies|
+|---|---|
+|Interface|React, Vite, Tailwind CSS, React Router, Axios, Chart.js, SheetJS|
+|API and jobs|Node.js 24, Express, JWT, bcrypt, mssql, MongoDB native driver|
+|Data|SQL Server 2022, MongoDB, Python with PyMongo and pyodbc|
+|Delivery and checks|Docker Compose, Nginx, GitHub Actions workflow, Node test runner, Playwright|
 
-## Cài đặt & Chạy
+## System architecture
 
-### 1. Clone & cài dependencies
-
-```bash
-git clone https://github.com/huynhthu214/Esports_League_Project.git
-cd Esports_League_Project
-
-# Backend
-cd backend && npm install
-
-# Frontend
-cd ../frontend && npm install
-
-# Python scripts
-cd ../integration_scripts
-pip install -r requirements.txt
+```mermaid
+flowchart LR
+ UI[React via Nginx] --> API[Express]
+ API --> SQL[(SQL Server)]
+ SQL --> Worker[Transactional Outbox worker]
+ Worker --> Mongo[(MongoDB)]
+ API --> Mongo
+ Mongo --> Cache[Season rebuild]
+ Cache --> SQL
 ```
 
-### 2. Cấu hình môi trường
+### SQL Server and MongoDB responsibilities
 
-Tạo file `backend/.env`:
+SQL Server owns identities, scheduling, eligibility and official results.
 
-```env
-# MongoDB
-MONGODB_URI=mongodb://localhost:27017/esports_league
+### Transactional Outbox
 
-# MS SQL Server
-MSSQL_SERVER=localhost
-MSSQL_DATABASE=EsportsLeagueDB
-MSSQL_USER=sa
-MSSQL_PASS=YourPassword123
+One SQL transaction writes a revision, standings, audit row and outbox event. MongoDB serves flexible player and game documents. A leased worker applies newer revisions only. There is a temporary consistency gap between the commits. The public season dashboard omits player lines for unmatched revisions.
 
-# JWT
-JWT_SECRET=your_secret_key_here
-PORT=5000
+### Synchronization and data reconciliation
+
+Reconciliation compares SQL matches, analytical documents, standings and cached season totals. Administrators can rebuild a selected season after resolving document errors. Orphans are retained for investigation.
+
+[Architecture](docs/ARCHITECTURE.md) · [API](docs/API.md) · [Rules](docs/BUSINESS_RULES.md) · [Recovery](docs/SYNCHRONIZATION.md)
+
+## Tournament management
+
+An administrator registers teams and validates five-player lineups before activation. Round robin supports return legs and odd team counts. Single elimination takes 2, 4, 8, 16 or 32 seeds. Publishing a later round locks the preceding results.
+
+## Data Management Center
+
+Open [Data Management Center](http://localhost:5173/admin/data-management) as ADMIN to inspect SQL Server and MongoDB counts, delivery attempts and audit logs. Run a season check before rebuilding standings and the player cache. Document mismatches block rebuilds. Failed jobs can be retried after connectivity returns.
+
+## Screenshots
+
+Captured in Edge using isolated synthetic fixtures. The demo database starts without these records.
+
+|Portal|Administration|Analysis|
+|---|---|---|
+|[![Home](docs/screenshots/v2/home.png)](docs/screenshots/v2/home.png)|[![Console](docs/screenshots/v2/admin-dashboard.png)](docs/screenshots/v2/admin-dashboard.png)|[![Dashboard](docs/screenshots/v2/analyst-dashboard.png)](docs/screenshots/v2/analyst-dashboard.png)|
+|[![Tournament](docs/screenshots/v2/tournament.png)](docs/screenshots/v2/tournament.png)|[![Match Center](docs/screenshots/v2/match-center.png)](docs/screenshots/v2/match-center.png)|[![Comparison](docs/screenshots/v2/player-comparison.png)](docs/screenshots/v2/player-comparison.png)|
+|[![Playoffs](docs/screenshots/v2/tournament-bracket.png)](docs/screenshots/v2/tournament-bracket.png)|[![Database overview](docs/screenshots/v2/data-management.png)](docs/screenshots/v2/data-management.png)|[![Player profile](docs/screenshots/v2/player-profile.png)](docs/screenshots/v2/player-profile.png)|
+|[![Schedule](docs/screenshots/v2/match-schedule.png)](docs/screenshots/v2/match-schedule.png)|[![Outbox](docs/screenshots/v2/sync-jobs.png)](docs/screenshots/v2/sync-jobs.png)|[![Standings](docs/screenshots/v2/team-standings.png)](docs/screenshots/v2/team-standings.png)|
+|[![Mobile](docs/screenshots/v2/mobile-view.png)](docs/screenshots/v2/mobile-view.png)|[![Integrity](docs/screenshots/v2/data-integrity.png)](docs/screenshots/v2/data-integrity.png)|[![Match detail](docs/screenshots/v2/match-detail.png)](docs/screenshots/v2/match-detail.png)|
+
+## Getting started
+
+### Environment configuration
+
+Use Node 24 and Docker Compose with Linux x86-64 containers. Review the SQL Server Developer license. Back up an existing V2 database and its credentials before upgrading. In PowerShell or Bash at the repository root, run `node infra/setup.cjs` only on a fresh checkout without .env.v2. The script generates private credentials and refuses to overwrite an existing file.
+
+```sh
+docker compose --env-file .env.v2 config -q
+docker compose --env-file .env.v2 up -d --build
+docker compose --env-file .env.v2 ps -a
 ```
 
-Tạo file `integration_scripts/.env` (copy từ backend/.env):
+The [environment template](.env.example) lists the five required Compose secrets. Keep the generated file local. The [backend template](backend/env.example) covers the alternative local-database setup.
 
-```env
-MONGO_URI=mongodb://localhost:27017/
-MSSQL_SERVER=localhost
-MSSQL_DATABASE=EsportsLeagueDB
-MSSQL_USER=sa
-MSSQL_PASS=YourPassword123
+### Admin account setup
+
+Open [the portal](http://localhost:5173) and [readiness](http://localhost:5173/api/v1/health). [Register](http://localhost:5173/register) a FAN and replace myuser below with that username. A trusted local operator can assign the initial administrator role.
+
+```sh
+docker compose --env-file .env.v2 run --rm --no-deps migrate node promote.js myuser ADMIN
 ```
 
-### 3. Khởi tạo SQL Server
+Sign in again. Follow the [user guide](docs/USER_GUIDE.md). See [deployment](docs/DEPLOYMENT.md) for local database variables. Use `docker compose --env-file .env.v2 stop` to preserve volumes. Never initialize V2 from legacy database reset or synthetic generation scripts.
 
-Chạy các file SQL theo thứ tự trong SSMS:
+### Create a demo tournament
 
-```
-databases/sql_database/
-  01_create_tables.sql      -- Tạo bảng
-  02_insert_data.sql        -- Dữ liệu mẫu
-  03_triggers.sql           -- Triggers kiểm soát roster
-  04_procedures.sql         -- Stored procedures
-  05_views.sql              -- Views + DENSE_RANK
-  06_recursive_cte.sql      -- Recursive CTE chuyển nhượng
-  07_integration.sql        -- MongoMatchRef, indexes
-```
+The default database has **no sample tournaments**. Use fictional data for a portfolio walkthrough.
 
-### 4. Khởi tạo MongoDB
+1. Create an upcoming BO3 season with a future start date in the Admin Console.
+2. Create four teams and register them in the season. Create 20 players and assign five to each roster.
+3. Activate the season. Preview and confirm a single round robin within its dates. Four teams produce six fixtures.
+4. Select a fixture in Match Center. Enter a valid result and player lines, then confirm. Check the completed event in Synchronization Jobs and inspect standings.
+5. Run Data Integrity for that season. Rebuild the cache if needed and repeat the check. See the [demo script](docs/DEMO_SCRIPT.md) for a delivery recovery exercise.
 
-```bash
-cd databases/nosql_database
+## Testing results
 
-# Sinh dữ liệu match mẫu
-python generate_data.py
+The release check passed ESLint, the production build, Compose configuration validation and 11 unit tests. The database group was skipped in the lightweight run. The prior isolated run passed all 12 groups including SQL Server, MongoDB, outbox replay, Edge navigation and filtered CSV and Excel exports. Docker Engine was unavailable for a fresh readiness probe during release preparation.
 
-# Tạo indexes
-mongosh esports_league run_indexes.js
+## Performance results
 
-# Test aggregation
-mongosh esports_league run_aggregations.js
-```
+The Vite entry file decreased from 962.20 to 198.51 kB. Excel loads separately at 424.78 kB. These are bundle sizes. The [performance report](docs/PERFORMANCE_REPORT.md) also records local database timings and dataset limits.
 
-### 5. Chạy backend
 
-```bash
-cd backend
-npm start
-# Server chạy tại http://localhost:5000
-```
+Run npm ci and npm test inside backend for unit checks. Inside frontend run npm ci, npm run lint and npm run build. See the [test report](docs/TEST_REPORT.md) for isolated database and browser flags. [Build measurements](docs/PERFORMANCE_REPORT.md) distinguish the entry file from deferred chunks.
 
-### 6. Chạy frontend
+## Known limitations
 
-```bash
-cd frontend
-npm run dev
-# Mở http://localhost:5173
-```
+This is an educational project for local use. Dedicated coach access, fan favorites, automatic cache refresh and full recovery drills remain open. See [progress](docs/PROGRESS.md) and [security](docs/SECURITY.md). Legacy Mongo utilities require LEGACY_MONGODB_URI and are outside the V2 workflow. Rotate any historically committed credentials before publication.
 
-### 7. Sync MongoDB → SQL
+## Roadmap
 
-```bash
-cd integration_scripts
-python sync_standings.py SS2025
-```
+Deferred work includes team-scoped coach access, fan favorites, personal profiles, automatic cache refresh, substitutions, duration-aware conflict checks, PDF export, recovery drills and verification of hosted CI. See the [development plan](docs/DEVELOPMENT_PLAN.md).
 
----
+## Contributors
 
-## Tài khoản mặc định
+**Original coursework.** The project history credits Phan Thúy Vi and huynhthu214. Original source attributions and Git history are retained.
 
-| Role | Username | Password |
-|------|----------|----------|
-| Admin | admin | password|
-| Analyst | analyst1 | password |
----
-
-## Quy trình Admin (thứ tự bắt buộc)
-
-```
-1. Tạo mùa giải         /admin/season
-2. Đăng ký đội vào mùa  /admin/season-teams   ← BẮT BUỘC trước bước 3
-3. Đăng ký Roster        /admin/roster
-4. Nhập kết quả trận     /admin/match
-```
-
-> ⚠️ Bỏ qua bước 2 → Trigger `trg_ValidateRosterTeamInSeason` sẽ block bước 3.
-
----
+**V2 improvements.** The changes add recovery, competition planning, a role-aware interface and verification tooling. [Changelog](docs/CHANGELOG.md)

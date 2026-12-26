@@ -10,7 +10,7 @@ const axiosClient = axios.create({
 // Request interceptor: tự gắn token vào mọi request
 axiosClient.interceptors.request.use(
   (config) => {
-    const token = localStorage.getItem("token");
+    const token = sessionStorage.getItem("token");
     if (token) {
       config.headers.Authorization = `Bearer ${token}`;
     }
@@ -29,10 +29,10 @@ axiosClient.interceptors.response.use(
 
     if (
       !isAuthPage &&
-      (error.response?.status === 401 || error.response?.status === 403)
+      (error.response?.status === 401)
     ) {
-      localStorage.removeItem("token");
-      localStorage.removeItem("user");
+      sessionStorage.removeItem("token");
+      sessionStorage.removeItem("user");
       window.location.href = "/login";
     }
     return Promise.reject(error);

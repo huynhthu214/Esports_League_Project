@@ -1,725 +1,578 @@
-import { useState, useEffect, useCallback } from "react";
-import axiosClient from "../../api/axiosClient";
-import { Info, Trophy, BarChart3 } from "lucide-react";
+import { useEffect, useState, useRef } from "react";
+import api from "../../api/axiosClient";
+import { CalendarDays, RefreshCw, Trophy } from "lucide-react";
 
-const STYLE = `
-  @keyframes dot-blink { 0%,100%{opacity:1} 50%{opacity:.3} }
-  .dot-blink { animation: dot-blink 1.8s ease infinite; }
-`;
+const input =
+  "block w-full rounded-lg border border-slate-700 bg-slate-950 p-2 text-white";
+const panel = "rounded-2xl border border-slate-800 bg-slate-900 p-5 space-y-4";
+const button =
+  "rounded-lg bg-violet-600 px-4 py-2 font-semibold text-white hover:bg-violet-500 disabled:opacity-50";
+const fields = ["kills", "deaths", "assists", "gold"];
 
-// Danh sách tướng Liên Quân Mobile (pool phổ biến trong esports)
-const LIEN_QUAN_HEROES = [
-  // Tank / Support
-  "Thane",
-  "Baldum",
-  "Lumburr",
-  "Omega",
-  "Grakk",
-  "Ormarr",
-  "Arum",
-  "Teemee",
-  "Cresht",
-  "Rouie",
-  "Gildur",
-  "Kaja",
-  "Alice",
-  // Fighter / Bruiser
-  "Zephys",
-  "Nakroth",
-  "Omen",
-  "Skud",
-  "Maloch",
-  "Qi",
-  "Florentino",
-  "Riktor",
-  "Aoi",
-  "Chou",
-  "Lu Bu",
-  "Lauriel",
-  "Tulen",
-  "Hayate",
-  "Veres",
-  "Murad",
-  "Wukong",
-  "Kriknak",
-  // Mage
-  "Liliana",
-  "Ignis",
-  "Natalya",
-  "Ishar",
-  "Kahlii",
-  "Dirak",
-  "Mganga",
-  "Zata",
-  "Raz",
-  "Elsu (mid)",
-  "Veera",
-  "Annette",
-  "Harith",
-  "Sophitia",
-  "Aleister",
-  // Marksman
-  "Tel'Annas",
-  "Violet",
-  "Elsu",
-  "Yorn",
-  "Wisp",
-  "Laville",
-  "Mina",
-  "Payna",
-  "Slimz",
-  "Astrid",
-  // Assassin
-  "Kil'groth",
-  "Alucard",
-  "Ryoma",
-  "Taara",
-  "Ino",
-  "Butterfly",
-  "Lindis",
-  "Keera",
-  "Paine",
-  "D'Arcy",
-  "Jinnar",
-].sort();
+function Lineup({ team, index, players, count }) {
+  return (
+    <fieldset className={panel}>
+      <legend className="text-lg font-bold text-blue-300">{team}</legend>
+      <label>
+        Ván thắng
+        <input
+          required
+          className={input}
+          type="number"
+          min="0"
+          max="3"
+          name={index + "score"}
+        />
+      </label>
+      {players.length < 5 && (
+        <p role="alert">Cần ít nhất 5 tuyển thủ hợp lệ vào ngày thi đấu.</p>
+      )}
+      {Array.from({ length: 5 }, (_, i) => {
+        const key = index + "-" + i;
+        return (
+          <div
+            key={key}
+            className="grid grid-cols-2 gap-2 border-t border-slate-800 pt-3 sm:grid-cols-4"
+          >
+            <label className="col-span-2">
+              Tuyển thủ {i + 1}
+              <select
+                name={key + "player"}
+                className={input}
+                required
+                defaultValue=""
+              >
+                <option value="">Chọn tuyển thủ</option>
+                {players.map((p) => (
+                  <option key={p.PlayerID} value={p.PlayerID}>
+                    {p.Nickname} · {p.Position}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="col-span-2">
+              Tướng
+              <input className={input} name={key + "hero"} maxLength={50} />
+            </label>
+            {Array.from({ length: count || 1 }, (_, g) =>
+              fields.map((f) => (
+                <label key={g + f} className="capitalize">
+                  {count ? "G" + (g + 1) + " " : ""}
+                  {f}
+                  <input
+                    className={input}
+                    required
+                    type="number"
+                    min="0"
+                    max="1000000"
+                    name={key + g + f}
+                  />
+                </label>
+              )),
+            )}
+          </div>
+        );
+      })}
+    </fieldset>
+  );
+}
 
-const POSITIONS = ["Top", "Jungle", "Mid", "ADC", "Support"];
-
-// Gold thực tế Liên Quân: 8,000 – 18,000 gold/trận tùy vị trí
-const DEFAULT_GOLD_BY_POS = {
-  Top: 12000,
-  Jungle: 11000,
-  Mid: 13000,
-  ADC: 14000,
-  Support: 8000,
-};
-
-const defaultPlayer = (pos) => ({
-  player_id: "",
-  position: pos,
-  hero: "",
-  kills: 0,
-  deaths: 0,
-  assists: 0,
-  gold: DEFAULT_GOLD_BY_POS[pos] ?? 10000,
-});
-const defaultTeam = () => POSITIONS.map((p) => defaultPlayer(p));
-
-const inp = "ui-input";
-const sel = "ui-select";
-const mini = "ui-input !rounded-lg !px-2 !py-1.5 !text-xs";
-
-const MatchResultForm = () => {
+export default function MatchResultForm() {
+  const [history, setHistory] = useState([]);
+  const [count, setCount] = useState(0);
   const [seasons, setSeasons] = useState([]);
-  const [seasonTeams, setSeasonTeams] = useState([]);
-  const [team1Roster, setTeam1Roster] = useState([]);
-  const [team2Roster, setTeam2Roster] = useState([]);
-  const [status, setStatus] = useState(null);
-  const [loading, setLoading] = useState(false);
-
-  const [form, setForm] = useState({
-    match_id: "",
-    season_id: "",
-    team1_id: "",
-    team2_id: "",
-    winner: "1",
-    team1_score: 2,
-    team2_score: 1,
-    match_date: new Date().toISOString().split("T")[0],
-    venue: "",
-    format: "BO3",
-  });
-  const [team1Players, setTeam1Players] = useState(defaultTeam());
-  const [team2Players, setTeam2Players] = useState(defaultTeam());
-
-  // ── BƯỚC 1: Mùa — smart default ─────────────────────────────────
-  const fetchSeasons = useCallback(() => {
-    axiosClient
+  const [season, setSeason] = useState("");
+  const [data, setData] = useState(null);
+  const [matchId, setMatchId] = useState("");
+  const [message, setMessage] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [refresh, setRefresh] = useState(0);
+  useEffect(() => {
+    let active = true;
+    if (matchId)
+      api
+        .get("/ops/history/" + matchId)
+        .then((r) => {
+          if (active) setHistory(r.data);
+        })
+        .catch(() => {
+          if (active) setMessage("Không tải được lịch sử.");
+        });
+    return () => {
+      active = false;
+    };
+  }, [matchId]);
+  const pending = useRef({});
+  const match = data?.matches.find((m) => m.MatchID === matchId);
+  useEffect(() => {
+    api
       .get("/admin/seasons")
-      .then((r) => {
-        const list = r.data?.data || [];
-        setSeasons(list);
-        const active = list.find((s) => s.Status === "ACTIVE") || list[0];
-        if (active) setForm((f) => ({ ...f, season_id: active.SeasonID }));
-      })
-      .catch(() => {});
+      .then((r) => setSeasons(r.data.data))
+      .catch(() => setMessage("Không tải được mùa giải"));
   }, []);
   useEffect(() => {
-    fetchSeasons();
-  }, [fetchSeasons]);
-
-  // ── BƯỚC 2: Khi mùa đổi → load đội trong mùa ────────────────────
-  const fetchSeasonTeams = useCallback(() => {
-    if (!form.season_id) {
-      setSeasonTeams([]);
-      return;
-    }
-    setForm((f) => ({ ...f, team1_id: "", team2_id: "", match_id: "" }));
-    setTeam1Roster([]);
-    setTeam2Roster([]);
-    setTeam1Players(defaultTeam());
-    setTeam2Players(defaultTeam());
-    axiosClient
-      .get("/admin/season-teams", { params: { seasonId: form.season_id } })
-      .then((r) => setSeasonTeams(r.data?.data || []))
-      .catch(() => setSeasonTeams([]));
-  }, [form.season_id]);
-  useEffect(() => {
-    fetchSeasonTeams();
-  }, [fetchSeasonTeams]);
-
-  // ── BƯỚC 3: Khi team1 đổi → load roster đội 1 ───────────────────
-  useEffect(() => {
-    if (!form.team1_id || !form.season_id) {
-      setTeam1Roster([]);
-      return;
-    }
-    axiosClient
-      .get(`/admin/rosters/${form.team1_id}`, {
-        params: { seasonId: form.season_id },
-      })
-      .then((r) => {
-        const active = (r.data?.data || []).filter(
-          (p) => p.Status === "ACTIVE",
-        );
-        setTeam1Roster(active);
-        // Auto-fill player_id vào từng slot vị trí
-        setTeam1Players(
-          POSITIONS.map((pos) => {
-            const match = active.find((p) => p.Position === pos);
-            return { ...defaultPlayer(pos), player_id: match?.PlayerID || "" };
-          }),
-        );
+    let active = true;
+    Promise.all([
+      api.get("/ops/jobs"),
+      api.get("/health"),
+      season ? api.get("/ops/fixtures", { params: { season } }) : null,
+    ])
+      .then(([jobs, health, fixtures]) => {
+        if (active)
+          setData({
+            jobs: jobs.data,
+            health: health.data,
+            matches: fixtures?.data.matches || [],
+            teams: fixtures?.data.teams || [],
+          });
       })
       .catch(() => {
-        setTeam1Roster([]);
-        setTeam1Players(defaultTeam());
+        if (active) setMessage("Không tải được dữ liệu. Hãy thử làm mới.");
       });
-  }, [form.team1_id, form.season_id]);
-
-  // ── BƯỚC 4: Khi team2 đổi → load roster đội 2 ───────────────────
-  useEffect(() => {
-    if (!form.team2_id || !form.season_id) {
-      setTeam2Roster([]);
-      return;
-    }
-    axiosClient
-      .get(`/admin/rosters/${form.team2_id}`, {
-        params: { seasonId: form.season_id },
-      })
-      .then((r) => {
-        const active = (r.data?.data || []).filter(
-          (p) => p.Status === "ACTIVE",
-        );
-        setTeam2Roster(active);
-        setTeam2Players(
-          POSITIONS.map((pos) => {
-            const match = active.find((p) => p.Position === pos);
-            return { ...defaultPlayer(pos), player_id: match?.PlayerID || "" };
-          }),
-        );
-      })
-      .catch(() => {
-        setTeam2Roster([]);
-        setTeam2Players(defaultTeam());
-      });
-  }, [form.team2_id, form.season_id]);
-
-  // Auto match_id + auto winner tu ti so
-  const handleFormChange = (e) => {
-    const { name, value } = e.target;
-    setForm((prev) => {
-      const next = { ...prev, [name]: value };
-      // Auto match_id
-      if (["season_id", "team1_id", "team2_id", "match_date"].includes(name)) {
-        const sid = name === "season_id" ? value : prev.season_id;
-        const t1 = name === "team1_id" ? value : prev.team1_id;
-        const t2 = name === "team2_id" ? value : prev.team2_id;
-        const date = name === "match_date" ? value : prev.match_date;
-        if (sid && t1 && t2)
-          next.match_id = `${sid}_${t1}vs${t2}_${date.replace(/-/g, "")}`;
-      }
-      // Auto winner tu ti so
-      if (["team1_score", "team2_score"].includes(name)) {
-        const s1 = Number(name === "team1_score" ? value : prev.team1_score);
-        const s2 = Number(name === "team2_score" ? value : prev.team2_score);
-        if (s1 !== s2) next.winner = s1 > s2 ? "1" : "2";
-      }
-      return next;
-    });
-  };
-
-  const updatePlayer = (teamNum, idx, field, value) => {
-    const setter = teamNum === 1 ? setTeam1Players : setTeam2Players;
-    setter((prev) =>
-      prev.map((p, i) =>
-        i === idx
-          ? {
-              ...p,
-              [field]: ["kills", "deaths", "assists"].includes(field)
-                ? parseInt(value) || 0
-                : field === "gold"
-                  ? parseInt(value) || 0 // gold co the den 18000+
-                  : value,
-            }
-          : p,
-      ),
-    );
-  };
-
-  const handleSubmit = async (e) => {
-    e.preventDefault();
-    setStatus(null);
-    if (form.team1_id === form.team2_id) {
-      setStatus({
-        type: "error",
-        text: "❌ Đội 1 và Đội 2 không được giống nhau!",
-      });
-      return;
-    }
-    setLoading(true);
-    // Winner luôn được tính từ tỉ số tại lúc submit, không tin vào state form.winner
-    const s1 = Number(form.team1_score);
-    const s2 = Number(form.team2_score);
-    if (s1 === s2) {
-      setStatus({
-        type: "error",
-        text: "❌ Tỉ số hòa không hợp lệ trong thể thức BO!",
-      });
-      setLoading(false);
-      return;
-    }
-    const derivedWinner = s1 > s2 ? "1" : "2";
-    const winTeamId = derivedWinner === "1" ? form.team1_id : form.team2_id;
-    const loseTeamId = derivedWinner === "1" ? form.team2_id : form.team1_id;
-    const winScore = derivedWinner === "1" ? s1 : s2;
-    const loseScore = derivedWinner === "1" ? s2 : s1;
-    const payload = {
-      match_id: form.match_id || `M_${Date.now()}`,
-      season_id: form.season_id,
-      match_date: new Date(form.match_date).toISOString(),
-      teams: [
-        {
-          team_id: form.team1_id,
-          result: derivedWinner === "1" ? "WIN" : "LOSS",
-          score: s1,
-          players: team1Players,
-        },
-        {
-          team_id: form.team2_id,
-          result: derivedWinner === "2" ? "WIN" : "LOSS",
-          score: s2,
-          players: team2Players,
-        },
-      ],
-      winner_team_id: winTeamId,
-      loser_team_id: loseTeamId,
-      win_score: winScore,
-      lose_score: loseScore,
-      venue: form.venue,
-      format: form.format,
+    return () => {
+      active = false;
     };
+  }, [season, refresh]);
+  function reload() {
+    setData(null);
+    setMatchId("");
+    setRefresh((n) => n + 1);
+  }
+  async function run(action) {
+    setBusy(true);
+    setMessage("");
     try {
-      await axiosClient.post("/admin/matches", payload);
-      setStatus({
-        type: "success",
-        text: `✅ Nhập kết quả thành công! Match: ${payload.match_id}`,
-      });
-      setForm((f) => ({
-        ...f,
-        match_id: "",
-        team1_id: "",
-        team2_id: "",
-        venue: "",
-      }));
-      setTeam1Players(defaultTeam());
-      setTeam2Players(defaultTeam());
-    } catch (err) {
-      setStatus({
-        type: "error",
-        text: `❌ Lỗi: ${err.response?.data?.message || err.message}`,
-      });
+      setMessage(await action());
+      reload();
+    } catch (e) {
+      setMessage(
+        e.response?.data?.message ||
+          "Yêu cầu thất bại. Kiểm tra kết nối và thử lại.",
+      );
     } finally {
-      setLoading(false);
+      setBusy(false);
     }
-  };
-
-  const team1Name =
-    seasonTeams.find((t) => t.TeamID === form.team1_id)?.TeamName || "Đội 1";
-  const team2Name =
-    seasonTeams.find((t) => t.TeamID === form.team2_id)?.TeamName || "Đội 2";
-  // Đội 2 không bao gồm đội 1
-  const team2Options = seasonTeams.filter((t) => t.TeamID !== form.team1_id);
-
-  const PlayerRow = ({ teamNum, idx, player, roster }) => {
-    const setter = (field, val) => updatePlayer(teamNum, idx, field, val);
-    const posRoster = roster.filter((r) => r.Position === player.position);
-    return (
-      <div className="grid grid-cols-8 gap-2 items-center py-2 border-b border-slate-800/60 last:border-0">
-        {/* Cột 1-2: Chọn tuyển thủ */}
-        <div className="col-span-2">
-          <select
-            value={player.player_id}
-            onChange={(e) => setter("player_id", e.target.value)}
-            className={mini}
-          >
-            <option value="">-- Chọn --</option>
-            {posRoster.map((r) => (
-              <option key={r.PlayerID} value={r.PlayerID}>
-                {r.Nickname}
-              </option>
-            ))}
-          </select>
-        </div>
-
-        {/* Cột 3: Dropdown tướng Liên Quân */}
-        <select
-          className={mini}
-          value={player.hero}
-          onChange={(e) => setter("hero", e.target.value)}
+  }
+  function save(body) {
+    const json = JSON.stringify(body);
+    if (pending.current.json !== json)
+      pending.current = { json, key: crypto.randomUUID() };
+    return run(async () => {
+      const r = await api.post("/admin/matches", body, {
+        headers: { "Idempotency-Key": pending.current.key },
+      });
+      return (
+        "SQL đã ghi phiên bản " +
+        r.data.Revision +
+        " · Analytics " +
+        r.data.State
+      );
+    });
+  }
+  function submit(e) {
+    e.preventDefault();
+    const form = new FormData(e.currentTarget);
+    const teams = [match.Team1ID, match.Team2ID].map((team_id, index) => ({
+      team_id,
+      score: Number(form.get(index + "score")),
+      players: Array.from({ length: 5 }, (_, i) => {
+        const k = index + "-" + i;
+        const player_id = form.get(k + "player");
+        return {
+          player_id,
+          position: match.players.find((p) => p.PlayerID === player_id)
+            .Position,
+          hero: form.get(k + "hero"),
+          ...Object.fromEntries(
+            fields.map((f) => [
+              f,
+              Array.from({ length: count || 1 }, (_, g) =>
+                Number(form.get(k + g + f)),
+              ).reduce((a, b) => a + b, 0),
+            ]),
+          ),
+        };
+      }),
+    }));
+    const games = count
+      ? Array.from({ length: count }, (_, g) => ({
+          winner: form.get("winner" + g),
+          players: teams.flatMap((t, index) =>
+            t.players.map((p, i) => ({
+              player_id: p.player_id,
+              ...Object.fromEntries(
+                fields.map((f) => [
+                  f,
+                  Number(form.get(index + "-" + i + g + f)),
+                ]),
+              ),
+            })),
+          ),
+        }))
+      : undefined;
+    const [win, loss] = [...teams].sort((a, b) => b.score - a.score);
+    if (
+      win.score !== { BO1: 1, BO3: 2, BO5: 3 }[match.Format] ||
+      loss.score === win.score
+    )
+      return setMessage("Tỷ số không hợp lệ cho " + match.Format);
+    win.result = "WIN";
+    loss.result = "LOSS";
+    if (
+      window.confirm(
+        "Công bố " +
+          matchId +
+          " · " +
+          teams.map((t) => t.team_id + " " + t.score).join(" · ") +
+          "?",
+      )
+    )
+      save({
+        match_id: matchId,
+        season_id: season,
+        format: match.Format,
+        revision: match.Revision,
+        teams,
+        winner_team_id: win.team_id,
+        games,
+        mvp: form.get("mvp") || undefined,
+        duration_minutes: Number(form.get("duration")) || undefined,
+      });
+  }
+  function schedule(e) {
+    e.preventDefault();
+    const form = Object.fromEntries(new FormData(e.currentTarget));
+    form.date = new Date(form.date).toISOString();
+    if (
+      window.confirm(form.team1 + " vs " + form.team2 + " · " + form.date + "?")
+    )
+      run(async () => {
+        await api.post("/ops/schedule", { ...form, season_id: season });
+        return "Đã công bố lịch đấu";
+      });
+  }
+  return (
+    <main className="mx-auto max-w-6xl space-y-5 p-4 text-sm text-slate-200">
+      <header className="flex flex-wrap items-center justify-between gap-3">
+        <h1 className="flex items-center gap-3 text-2xl font-bold">
+          <Trophy className="text-violet-400" />
+          Trung tâm trận đấu
+        </h1>
+        <button className={button} onClick={reload} disabled={busy}>
+          <RefreshCw className="inline" size={16} /> Làm mới
+        </button>
+      </header>
+      <p role="status" className="sticky top-2 z-10 rounded-lg bg-blue-950 p-3">
+        {message ||
+          (busy || !data
+            ? "Đang tải…"
+            : "SQL Server · online / MongoDB · " +
+              (data.health.mongo ? "online" : "offline"))}
+      </p>
+      <details className={panel}>
+        <summary className="cursor-pointer">Tạo đội tuyển</summary>
+        <form
+          className="grid gap-3 sm:grid-cols-3"
+          onSubmit={(e) => {
+            e.preventDefault();
+            const body = Object.fromEntries(new FormData(e.currentTarget));
+            run(async () => {
+              await api.post("/ops/teams", body);
+              return "Đã tạo đội. Mở Đăng ký đội để thêm vào mùa.";
+            });
+          }}
         >
-          <option value="">-- Tướng --</option>
-          {LIEN_QUAN_HEROES.map((h) => (
-            <option key={h} value={h}>
-              {h}
+          <label>
+            Mã đội
+            <input name="teamId" className={input} required maxLength={10} />
+          </label>
+          <label>
+            Tên đội
+            <input name="name" className={input} required maxLength={100} />
+          </label>
+          <button className={button} disabled={busy}>
+            Tạo đội
+          </button>
+        </form>
+      </details>
+      <label className="block">
+        Mùa giải
+        <select
+          className={input}
+          value={season}
+          disabled={busy}
+          onChange={(e) => {
+            setSeason(e.target.value);
+            setMessage("");
+            reload();
+          }}
+        >
+          <option value="">Chọn mùa giải</option>
+          {seasons.map((s) => (
+            <option key={s.SeasonID} value={s.SeasonID}>
+              {s.SeasonName} · {s.Status}
             </option>
           ))}
         </select>
-
-        {/* K D A */}
-        <input
-          className={mini}
-          type="number"
-          min="0"
-          max="30"
-          placeholder="K"
-          value={player.kills}
-          onChange={(e) => setter("kills", e.target.value)}
-        />
-        <input
-          className={mini}
-          type="number"
-          min="0"
-          max="30"
-          placeholder="D"
-          value={player.deaths}
-          onChange={(e) => setter("deaths", e.target.value)}
-        />
-        <input
-          className={mini}
-          type="number"
-          min="0"
-          max="30"
-          placeholder="A"
-          value={player.assists}
-          onChange={(e) => setter("assists", e.target.value)}
-        />
-
-        {/* Gold: đầu vào thực tế, step 100 */}
-        <input
-          className={mini}
-          type="number"
-          min="5000"
-          max="25000"
-          step="100"
-          title="Gold trong trận (Liên Quân: ~8k–18k)"
-          value={player.gold}
-          onChange={(e) => setter("gold", e.target.value)}
-        />
-
-        <div className="text-xs text-slate-500 text-center font-medium">
-          {player.position}
-        </div>
-      </div>
-    );
-  };
-
-  return (
-    <div className="min-h-[calc(100vh-80px)] w-full bg-[#0b1120] text-slate-200 p-8 font-sans">
-      <style>{STYLE}</style>
-      <div className="max-w-5xl mx-auto">
-        <h1 className="text-3xl font-black italic tracking-wider text-transparent bg-clip-text bg-gradient-to-r from-purple-400 to-pink-500 uppercase mb-1">
-          Nhập Kết Quả Trận Đấu
-        </h1>
-
-        {status && (
-          <div
-            className={`mb-6 p-4 border rounded-xl text-sm font-medium ${status.type === "success" ? "bg-emerald-900/20 border-emerald-500/30 text-emerald-400" : "bg-red-900/20 border-red-500/30 text-red-400"}`}
-          >
-            {status.text}
-          </div>
-        )}
-
-        <form onSubmit={handleSubmit} className="flex flex-col gap-6">
-          {/* ── Thông tin trận ── */}
-          <div className="bg-slate-900/60 border border-slate-800 rounded-2xl p-6">
-            <h3 className="text-xs font-bold text-slate-500 uppercase tracking-widest mb-4">
-              Thông tin trận đấu
-            </h3>
-            <div className="grid sm:grid-cols-3 gap-4">
-              <div>
-                <label className="block text-xs text-slate-500 mb-1.5">
-                  Mùa giải *
-                </label>
-                <select
-                  name="season_id"
-                  value={form.season_id}
-                  onChange={handleFormChange}
-                  required
-                  className={sel}
-                >
-                  <option value="">-- Chọn mùa --</option>
-                  {seasons.map((s) => (
-                    <option key={s.SeasonID} value={s.SeasonID}>
-                      {s.SeasonName} [{s.Status}]
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div>
-                <label className="block text-xs text-slate-500 mb-1.5">
-                  Ngày thi đấu *
-                </label>
+      </label>
+      {seasons.some(
+        (s) => s.SeasonID === season && s.Status === "UPCOMING",
+      ) && (
+        <button
+          disabled={busy}
+          className={button}
+          onClick={() =>
+            window.confirm("Bắt đầu mùa " + season + "?") &&
+            run(async () => {
+              await api.post("/ops/activate", { season });
+              setSeasons((await api.get("/admin/seasons")).data.data);
+              return "Đã bắt đầu mùa";
+            })
+          }
+        >
+          Bắt đầu mùa giải
+        </button>
+      )}
+      {season && data && (
+        <>
+          <details className={panel}>
+            <summary className="cursor-pointer">
+              <CalendarDays className="inline" /> Tạo lịch đấu
+            </summary>
+            <form onSubmit={schedule} className="grid gap-3 sm:grid-cols-2">
+              <label>
+                Mã trận
                 <input
-                  type="date"
-                  name="match_date"
-                  value={form.match_date}
-                  onChange={handleFormChange}
                   required
-                  className={inp}
+                  pattern="[A-Za-z0-9_\-]{1,20}"
+                  name="match_id"
+                  className={input}
                 />
-              </div>
-              <div>
-                <label className="block text-xs text-slate-500 mb-1.5">
-                  Format
+              </label>
+              <label>
+                Giờ địa phương
+                <input
+                  required
+                  name="date"
+                  type="datetime-local"
+                  className={input}
+                />
+              </label>
+              {["team1", "team2"].map((k, i) => (
+                <label key={k}>
+                  Đội {i + 1}
+                  <select className={input} required name={k}>
+                    <option value="">Chọn đội</option>
+                    {data.teams.map((t) => (
+                      <option key={t.TeamID} value={t.TeamID}>
+                        {t.TeamName}
+                      </option>
+                    ))}
+                  </select>
                 </label>
-                <select
-                  name="format"
-                  value={form.format}
-                  onChange={handleFormChange}
-                  className={sel}
-                >
+              ))}
+              <label>
+                Thể thức
+                <select className={input} name="format" defaultValue="BO3">
                   {["BO1", "BO3", "BO5"].map((f) => (
                     <option key={f}>{f}</option>
                   ))}
                 </select>
-              </div>
-              <div>
-                <label className="block text-xs text-slate-500 mb-1.5">
-                  Địa điểm
-                </label>
-                <input
-                  type="text"
-                  name="venue"
-                  value={form.venue}
-                  onChange={handleFormChange}
-                  placeholder="Arena NEXUS"
-                  className={inp}
-                />
-              </div>
-              <div className="sm:col-span-2">
-                <label className="block text-xs text-slate-500 mb-1.5">
-                  Mã trận (tự tạo)
-                </label>
-                <input
-                  type="text"
-                  name="match_id"
-                  value={form.match_id}
-                  onChange={handleFormChange}
-                  placeholder="Tự điền khi chọn 2 đội"
-                  className={inp + " font-mono text-xs text-slate-400"}
-                />
-              </div>
-            </div>
-          </div>
-
-          {/* ── Kết quả ── */}
-          <div className="bg-slate-900/60 border border-slate-800 rounded-2xl p-6">
-            <h3 className="text-xs font-bold text-slate-500 uppercase tracking-widest mb-4">
-              Kết quả trận đấu
-            </h3>
-            <div className="grid grid-cols-5 gap-4 items-end">
-              {/* Đội 1 */}
-              <div className="col-span-2">
-                <label className="block text-xs text-slate-500 mb-1.5">
-                  Đội 1 *
-                  {form.season_id && (
-                    <span className="ml-1 text-purple-400">
-                      ({seasonTeams.length} đội)
-                    </span>
-                  )}
-                </label>
-                <select
-                  name="team1_id"
-                  value={form.team1_id}
-                  onChange={handleFormChange}
-                  required
-                  disabled={!form.season_id}
-                  className={sel}
-                >
-                  <option value="">
-                    {form.season_id ? "-- Chọn đội 1 --" : "← Chọn mùa trước"}
-                  </option>
-                  {seasonTeams.map((t) => (
-                    <option key={t.TeamID} value={t.TeamID}>
-                      {t.TeamName}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              {/* VS + score + winner */}
-              <div className="flex flex-col items-center gap-2">
-                <span className="text-slate-500 font-black text-lg">VS</span>
-                <div className="flex items-center gap-2">
-                  <input
-                    type="number"
-                    name="team1_score"
-                    value={form.team1_score}
-                    onChange={handleFormChange}
-                    min="0"
-                    max="5"
-                    className="w-12 text-center bg-slate-800 border border-slate-700 text-white rounded-lg py-1.5 text-sm font-bold focus:outline-none"
-                  />
-                  <span className="text-slate-600">:</span>
-                  <input
-                    type="number"
-                    name="team2_score"
-                    value={form.team2_score}
-                    onChange={handleFormChange}
-                    min="0"
-                    max="5"
-                    className="w-12 text-center bg-slate-800 border border-slate-700 text-white rounded-lg py-1.5 text-sm font-bold focus:outline-none"
-                  />
+              </label>
+              <button className={button} disabled={busy}>
+                Công bố lịch
+              </button>
+            </form>
+          </details>
+          <label className="block">
+            Kết quả
+            <select
+              className={input}
+              value={matchId}
+              onChange={(e) => {
+                setHistory([]);
+                setCount(0);
+                setMatchId(e.target.value);
+              }}
+            >
+              <option value="">
+                {data.matches.length ? "Chọn trận" : "Chưa có lịch đấu"}
+              </option>
+              {data.matches.map((m) => (
+                <option key={m.MatchID} value={m.MatchID}>
+                  {m.MatchID} · {m.Team1ID} vs {m.Team2ID} · {m.Format} ·{" "}
+                  {new Date(m.MatchDate).toLocaleString()}{" "}
+                  {m.WinnerTeamID
+                    ? "· " + m.Team1Score + "–" + m.Team2Score
+                    : ""}
+                </option>
+              ))}
+            </select>
+          </label>
+          {match && (
+            <form key={matchId} onSubmit={submit} className="space-y-4">
+              <div className={panel}>
+                <div className="grid sm:grid-cols-3 gap-3">
+                  <label>
+                    Thời lượng (phút)
+                    <input
+                      type="number"
+                      min="1"
+                      max="1440"
+                      name="duration"
+                      className={input}
+                    />
+                  </label>
+                  <label>
+                    MVP
+                    <select className={input} name="mvp">
+                      <option value="">N/A</option>
+                      {match.players.map((p) => (
+                        <option key={p.PlayerID} value={p.PlayerID}>
+                          {p.Nickname}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label>
+                    Thống kê
+                    <select
+                      className={input}
+                      value={count}
+                      onChange={(e) => setCount(Number(e.target.value))}
+                    >
+                      <option value="0">Tổng series</option>
+                      {Array.from(
+                        { length: Number(match.Format.at(-1)) },
+                        (_, i) => (
+                          <option key={i} value={i + 1}>
+                            {i + 1} game
+                          </option>
+                        ),
+                      )}
+                    </select>
+                  </label>
                 </div>
-                {/* Winner badge: tự động phân từ tỉ số */}
-                {(() => {
-                  const s1 = Number(form.team1_score);
-                  const s2 = Number(form.team2_score);
-                  const winnerName =
-                    s1 > s2
-                      ? seasonTeams.find((t) => t.TeamID === form.team1_id)
-                          ?.ShortName || "Đội 1"
-                      : s2 > s1
-                        ? seasonTeams.find((t) => t.TeamID === form.team2_id)
-                            ?.ShortName || "Đội 2"
-                        : null;
-                  return winnerName ? (
-                    <div className="text-xs bg-emerald-900/40 border border-emerald-500/40 text-emerald-400 rounded-lg px-3 py-2 font-black text-center">
-                      {winnerName} thắng
-                    </div>
-                  ) : (
-                    <div className="text-xs text-slate-600 text-center">
-                      Nhập tỉ số ↑
-                    </div>
-                  );
-                })()}
+                {Array.from({ length: count }, (_, i) => (
+                  <label key={i}>
+                    Đội thắng game {i + 1}
+                    <select required className={input} name={"winner" + i}>
+                      <option value="">Chọn đội</option>
+                      <option>{match.Team1ID}</option>
+                      <option>{match.Team2ID}</option>
+                    </select>
+                  </label>
+                ))}
+                {match.Revision > 0 && (
+                  <details>
+                    <summary>Lịch sử kết quả</summary>
+                    {history.map((j) => (
+                      <p key={j.EventId}>
+                        v{j.Revision} · {j.Score} · {j.State} ·{" "}
+                        {new Date(j.CreatedAt).toLocaleString()}
+                      </p>
+                    ))}
+                  </details>
+                )}
               </div>
-
-              {/* Đội 2 */}
-              <div className="col-span-2">
-                <label className="block text-xs text-slate-500 mb-1.5">
-                  Đội 2 *
-                  {form.team1_id && (
-                    <span className="ml-1 text-purple-400">
-                      ({team2Options.length} đội)
-                    </span>
-                  )}
-                </label>
-                <select
-                  name="team2_id"
-                  value={form.team2_id}
-                  onChange={handleFormChange}
-                  required
-                  disabled={!form.team1_id}
-                  className={sel}
+              <div className="grid gap-4 lg:grid-cols-2">
+                {[match.Team1ID, match.Team2ID].map((team, i) => (
+                  <Lineup
+                    key={team}
+                    team={team}
+                    count={count}
+                    index={i}
+                    players={match.players.filter((p) => p.TeamID === team)}
+                  />
+                ))}
+              </div>
+              <button className={button} disabled={busy}>
+                {match.WinnerTeamID
+                  ? "Thay toàn bộ kết quả"
+                  : "Xác nhận kết quả"}
+              </button>
+              {match.WinnerTeamID && (
+                <button
+                  type="button"
+                  disabled={busy}
+                  className="ml-4 text-rose-300"
+                  onClick={() => {
+                    const reason = window.prompt(
+                      "Thu hồi kết quả và đưa trận về lịch đấu. Nhập lý do",
+                    );
+                    if (reason?.trim())
+                      save({
+                        match_id: matchId,
+                        revision: match.Revision,
+                        cancel: true,
+                        reason,
+                      });
+                  }}
                 >
-                  <option value="">
-                    {form.team1_id ? "-- Chọn đội 2 --" : "← Chọn đội 1 trước"}
-                  </option>
-                  {team2Options.map((t) => (
-                    <option key={t.TeamID} value={t.TeamID}>
-                      {t.TeamName}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            </div>
-          </div>
-
-          {/* ── Stats đội 1 ── */}
-          {form.team1_id && (
-            <div className="bg-slate-900/60 border border-slate-800 rounded-2xl p-6">
-              <h3 className="text-xs font-bold text-slate-500 uppercase tracking-widest mb-1">
-                Stats — {team1Name}
-              </h3>
-              <p className="text-xs text-slate-600 mb-4">
-                Player tự điền theo roster · chỉnh tay nếu cần
-              </p>
-              <div className="grid grid-cols-8 gap-2 mb-2 text-xs font-bold text-slate-600 uppercase tracking-wider">
-                <div className="col-span-2">Tuyển thủ</div>
-                <div>Tướng</div>
-                <div>K</div>
-                <div>D</div>
-                <div>A</div>
-                <div title="Gold trong trận (8k–18k)">Gold</div>
-                <div>Vị trí</div>
-              </div>
-              {team1Players.map((p, i) => (
-                <PlayerRow
-                  key={i}
-                  teamNum={1}
-                  idx={i}
-                  player={p}
-                  roster={team1Roster}
-                />
-              ))}
-            </div>
+                  Thu hồi kết quả
+                </button>
+              )}
+            </form>
           )}
-
-          {/* ── Stats đội 2 ── */}
-          {form.team2_id && (
-            <div className="bg-slate-900/60 border border-slate-800 rounded-2xl p-6">
-              <h3 className="text-xs font-bold text-slate-500 uppercase tracking-widest mb-1">
-                Stats — {team2Name}
-              </h3>
-              <p className="text-xs text-slate-600 mb-4">
-                Player tự điền theo roster · chỉnh tay nếu cần
-              </p>
-              <div className="grid grid-cols-8 gap-2 mb-2 text-xs font-bold text-slate-600 uppercase tracking-wider">
-                <div className="col-span-2">Tuyển thủ</div>
-                <div>Tướng</div>
-                <div>K</div>
-                <div>D</div>
-                <div>A</div>
-                <div title="Gold trong trận (8k–18k)">Gold</div>
-                <div>Vị trí</div>
-              </div>
-              {team2Players.map((p, i) => (
-                <PlayerRow
-                  key={i}
-                  teamNum={2}
-                  idx={i}
-                  player={p}
-                  roster={team2Roster}
-                />
-              ))}
-            </div>
-          )}
-
           <button
-            type="submit"
-            disabled={
-              loading || !form.team1_id || !form.team2_id || !form.season_id
+            className={button}
+            disabled={busy}
+            onClick={() =>
+              run(async () => {
+                const { data: r } = await api.get("/ops/check", {
+                  params: { season },
+                });
+                return (
+                  [
+                    ...r.issues.map((i) => i.match + " · " + i.type),
+                    ...r.standings.map((i) => "BXH " + i.TeamID),
+                  ].join(", ") ||
+                  "Không phát hiện sai lệch kết quả hoặc bảng xếp hạng"
+                );
+              })
             }
-            className="w-full bg-gradient-to-r from-purple-600 to-pink-600 hover:from-purple-500 hover:to-pink-500 text-white rounded-lg py-4 text-sm font-black tracking-widest uppercase disabled:opacity-40 disabled:cursor-not-allowed transition-all"
           >
-            {loading ? "⏳ Đang xử lý..." : "GHI NHẬN KẾT QUẢ TRẬN ĐẤU"}
+            Đối soát mùa giải
           </button>
-        </form>
-      </div>
-    </div>
+        </>
+      )}
+      <section className={panel}>
+        <h2 className="text-lg font-bold">Đồng bộ gần đây · tất cả mùa</h2>
+        {data && !data.jobs.length && <p>Chưa có sự kiện</p>}
+        {data?.jobs.map((j) => (
+          <div
+            className="flex flex-wrap justify-between gap-3 border-t border-slate-800 pt-3"
+            key={j.EventId}
+          >
+            <span>
+              {j.MatchID} · v{j.Revision}
+            </span>
+            <span>{j.Attempts} lần</span>
+            <span
+              className={
+                j.State === "completed" ? "text-emerald-400" : "text-amber-300"
+              }
+            >
+              {j.State}
+            </span>
+            {j.State === "failed" && (
+              <button
+                className={button}
+                disabled={busy}
+                onClick={() =>
+                  window.confirm("Thử lại " + j.MatchID + "?") &&
+                  run(async () => {
+                    await api.post("/ops/jobs/" + j.EventId + "/retry");
+                    return "Đã xếp hàng";
+                  })
+                }
+              >
+                Thử lại
+              </button>
+            )}
+          </div>
+        ))}
+      </section>
+    </main>
   );
-};
-
-export default MatchResultForm;
+}

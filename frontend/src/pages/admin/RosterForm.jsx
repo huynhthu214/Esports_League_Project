@@ -271,7 +271,7 @@ const RosterForm = () => {
                               }`}
                             >
                               <input
-                                type="checkbox"
+                                aria-label={p.PlayerID} type="checkbox"
                                 className="hidden"
                                 checked={checked}
                                 onChange={() => togglePlayer(p.PlayerID)}

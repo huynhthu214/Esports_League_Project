@@ -463,6 +463,7 @@ const AdminDashboard = () => {
             >
               Admin Dashboard
             </h1>
+            <Link className="text-blue-300" to="/admin/match">Lịch đấu · Kết quả · Đồng bộ</Link>
             <p
               className="text-sm mt-1.5"
               style={{ color: "rgba(148,163,184,.6)" }}

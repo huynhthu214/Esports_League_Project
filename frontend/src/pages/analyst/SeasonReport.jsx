@@ -40,7 +40,7 @@ const SeasonReport = () => {
         } else setLoading(false);
       })
       .catch(() => setLoading(false));
-  }, []); // eslint-disable-line
+  }, []);
 
   const handleSeasonChange = (e) => {
     setSeasonId(e.target.value);
